@@ -147,12 +147,13 @@ public class BattleMenuUI : MonoBehaviour
     // ---------------- ATTACK MENU ----------------
 
 
+
     public void OpenAttackMenu()
     {
         if (battleManager == null ||
             battleManager.playerCreature == null)
         {
-            Debug.LogWarning("No active player creature!");
+            Debug.LogError("BattleMenuUI: No player creature!");
             return;
         }
 
@@ -163,28 +164,51 @@ public class BattleMenuUI : MonoBehaviour
 
         moveDescription.text = "Select a move to inspect it.";
 
+        // Retrieve the actual moves from the active creature.
         var moves = battleManager.playerCreature.activeMoves;
 
         for (int i = 0; i < moveButtons.Length; i++)
         {
+            Button button = moveButtons[i];
+
+            if (button == null)
+                continue;
+
             bool hasMove =
                 moves != null &&
                 i < moves.Count &&
                 moves[i] != null;
 
-            string name = hasMove ? moves[i].moveName : "";
+            // Hide unused buttons.
+            button.gameObject.SetActive(hasMove);
 
-            UpdateSlot(moveButtons[i], hasMove, name);
+            if (!hasMove)
+                continue;
+
+            // Find the actual TMP text on the button.
+            TMP_Text label =
+                button.GetComponentInChildren<TMP_Text>(true);
+
+            if (label != null)
+            {
+                label.text = moves[i].moveName;
+            }
+
+            Debug.Log(
+                $"UI Move {i + 1}: {moves[i].moveName}"
+            );
         }
-
-        Debug.Log(
-            $"Attack menu refreshed: {moves?.Count ?? 0} move slots."
-        );
     }
+
+
 
 
     private void PreviewMove(int index)
     {
+        if (battleManager == null ||
+            battleManager.playerCreature == null)
+            return;
+
         var moves = battleManager.playerCreature.activeMoves;
 
         if (index < 0 || index >= moves.Count)
@@ -207,10 +231,11 @@ public class BattleMenuUI : MonoBehaviour
             $"{description}\n\n" +
             $"Power: {move.power}\n" +
             $"Accuracy: {move.accuracy}%\n" +
-            $"Uses: {move.offensiveStat}";
+            $"Offensive Stat: {move.offensiveStat}";
 
         useMoveButton.interactable = true;
     }
+
 
     private void ConfirmMove()
     {

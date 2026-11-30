@@ -110,6 +110,26 @@ public class BattleManager : MonoBehaviour
                 $"from team at Level {playerCreature.currentLevel}. " +
                 $"HP: {playerCreature.currentHp}/{playerCreature.maxHP}"
             );
+
+            Debug.Log("=== PLAYER CREATURE MOVE CHECK ===");
+
+            Debug.Log(
+                "GameSession exists: " + (GameSession.Instance != null)
+            );
+
+            Debug.Log(
+                "Current creature: " + playerCreature.baseData.speciesName
+            );
+
+            for (int i = 0; i < playerCreature.activeMoves.Count; i++)
+            {
+                MoveData move = playerCreature.activeMoves[i];
+
+                Debug.Log(
+                    $"Active Move {i + 1}: " +
+                    (move != null ? move.moveName : "EMPTY")
+                );
+            }
         }
         else
         {

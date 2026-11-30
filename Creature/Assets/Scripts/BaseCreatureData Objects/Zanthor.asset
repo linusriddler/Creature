@@ -14,8 +14,8 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::BaseCreatureData
   speciesName: Zanthor
   creaturePrefab: {fileID: 6759624347366877543, guid: 2eb94130792aa4b4ca110a7b6c5ced6b, type: 3}
-  spawnPosition: {x: 1.901, y: 0.1, z: 2.063}
-  spawnRotation: {x: -0.571, y: 43.901, z: -0.787}
+  spawnPosition: {x: 0, y: 0, z: 0}
+  spawnRotation: {x: 0, y: 45, z: 0}
   baseHealth: 15
   baseAttack: 12
   baseDefense: 10

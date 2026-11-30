@@ -36,18 +36,53 @@ public class CreatureInstanceData
         }
     }
 
+   
     // Load saved data into an ActiveCreature in battle.
     public void LoadInto(ActiveCreature creature)
     {
         if (species == null || creature == null)
+        {
+            Debug.LogError("Cannot load creature data!");
             return;
+        }
 
+        // Calculate the creature's stats from its species and level.
         creature.Initialize(species, level);
 
+        // Restore its individual experience and HP.
         creature.experience = Mathf.Max(0, experience);
 
-        creature.currentHp = Mathf.Clamp(currentHP, 0, creature.maxHP);
+        creature.currentHp = Mathf.Clamp(
+            currentHP,
+            0,
+            creature.maxHP
+        );
+
+        // IMPORTANT:
+        // Replace the default moves with this specific
+        // creature's saved moves.
+        creature.activeMoves.Clear();
+
+        if (knownMoves != null)
+        {
+            foreach (MoveData move in knownMoves)
+            {
+                if (move == null)
+                    continue;
+
+                if (creature.activeMoves.Count >= 4)
+                    break;
+
+                creature.activeMoves.Add(move);
+            }
+        }
+
+        Debug.Log(
+            $"Loaded {species.speciesName} with " +
+            $"{creature.activeMoves.Count} saved moves."
+        );
     }
+
 
     // Save updated battle stats back into the team.
     public void SaveFrom(ActiveCreature creature)
