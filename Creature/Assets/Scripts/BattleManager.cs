@@ -8,6 +8,7 @@ public enum BattleState
     PLAYERTURN,
     ENEMYTURN,
     BUSY,
+    FORCEDSWITCH,
     WON,
     LOST,
     ESCAPED
@@ -46,6 +47,8 @@ public class BattleManager : MonoBehaviour
 
     public float actionDelay = 0.6f;
 
+    private int forcedSwitchIndex = -1;
+
 
 
     // The move chosen by the player for the current turn.
@@ -74,96 +77,58 @@ public class BattleManager : MonoBehaviour
 
 
 
+
     private void SetupBattle()
     {
         currentState = BattleState.START;
 
         Debug.Log("--- BATTLE START ---");
 
-        // STEP 1: Check required references
-        if (playerCreature == null || spawnManager == null)
+        // Validate SpawnManager.
+        if (spawnManager == null)
         {
-            Debug.LogError(
-                "BattleManager is missing PlayerCreature or SpawnManager!"
-            );
+            Debug.LogError("SpawnManager is missing!");
             enabled = false;
             return;
         }
 
-        // STEP 2: Load the player's creature from GameSession
+        // Ensure a healthy team member is selected.
         if (GameSession.Instance != null)
         {
-            bool loadedSuccessfully =
-                GameSession.Instance.LoadActiveCreature(playerCreature);
-
-            if (!loadedSuccessfully)
+            if (!GameSession.Instance.SelectHealthyActiveCreature())
             {
-                Debug.LogError(
-                    "Failed to load the player's creature from GameSession!"
+                Debug.LogWarning(
+                    "Cannot start battle: no healthy creatures!"
                 );
+
                 enabled = false;
                 return;
             }
-
-            Debug.Log(
-                $"Loaded {playerCreature.baseData.speciesName} " +
-                $"from team at Level {playerCreature.currentLevel}. " +
-                $"HP: {playerCreature.currentHp}/{playerCreature.maxHP}"
-            );
-
-            Debug.Log("=== PLAYER CREATURE MOVE CHECK ===");
-
-            Debug.Log(
-                "GameSession exists: " + (GameSession.Instance != null)
-            );
-
-            Debug.Log(
-                "Current creature: " + playerCreature.baseData.speciesName
-            );
-
-            for (int i = 0; i < playerCreature.activeMoves.Count; i++)
-            {
-                MoveData move = playerCreature.activeMoves[i];
-
-                Debug.Log(
-                    $"Active Move {i + 1}: " +
-                    (move != null ? move.moveName : "EMPTY")
-                );
-            }
-        }
-        else
-        {
-            // Fallback for testing the battle scene directly
-            // without entering from the Overworld.
-            if (!playerCreature.IsInitialized)
-            {
-                BaseCreatureData data =
-                    playerTemplate != null
-                    ? playerTemplate
-                    : playerCreature.baseData;
-
-                if (data == null)
-                {
-                    Debug.LogError("No player creature template assigned!");
-                    enabled = false;
-                    return;
-                }
-
-                playerCreature.Initialize(data, startingPlayerLevel);
-            }
         }
 
-        // STEP 3: Make sure the player can battle
-        if (!playerCreature.IsInitialized || playerCreature.IsFainted)
+        // STEP 1: Spawn the player's active creature.
+        // This also loads their saved stats from GameSession.
+        playerCreature = spawnManager.SpawnPlayerCreature(
+            playerTemplate,
+            startingPlayerLevel
+        );
+
+        if (playerCreature == null ||
+            !playerCreature.IsInitialized)
         {
-            Debug.LogError(
-                "Player creature is uninitialized or has fainted!"
-            );
+            Debug.LogError("Could not spawn player creature!");
             enabled = false;
             return;
         }
 
-        // STEP 4: Generate a random wild creature
+        if (playerCreature.IsFainted)
+        {
+            Debug.LogError("Active player creature has fainted!");
+            enabled = false;
+            return;
+        }
+
+        // STEP 2: Generate a random wild creature.
         int minLevel = Mathf.Clamp(
             minimumEncounterLevel,
             1,
@@ -181,15 +146,15 @@ public class BattleManager : MonoBehaviour
             maxLevel
         );
 
-        // STEP 5: Make sure the enemy spawned correctly
-        if (enemyCreature == null || !enemyCreature.IsInitialized)
+        if (enemyCreature == null ||
+            !enemyCreature.IsInitialized)
         {
-            Debug.LogError("Failed to generate enemy creature!");
+            Debug.LogError("Could not spawn enemy creature!");
             enabled = false;
             return;
         }
 
-        // STEP 6: Verify both creatures have usable moves
+        // STEP 3: Verify both creatures have moves.
         if (!HasUsableMoves(playerCreature) ||
             !HasUsableMoves(enemyCreature))
         {
@@ -200,7 +165,7 @@ public class BattleManager : MonoBehaviour
             return;
         }
 
-        // STEP 7: Display battle information
+        // STEP 4: Display information.
         Debug.Log(
             $"{playerCreature.baseData.speciesName} " +
             $"(Level {playerCreature.currentLevel}) " +
@@ -208,9 +173,10 @@ public class BattleManager : MonoBehaviour
             $"(Level {enemyCreature.currentLevel})"
         );
 
-        // STEP 8: Start the turn-based battle
+        // STEP 5: Start combat.
         StartCoroutine(BattleLoop());
     }
+
 
     private bool HasUsableMoves(ActiveCreature creature)
     {
@@ -330,18 +296,48 @@ public class BattleManager : MonoBehaviour
                     break;
                 }
 
+
             case PlayerActionChoice.Switch:
                 {
                     GameSession session = GameSession.Instance;
 
-                    // Save the outgoing creature.
+                    if (session == null)
+                        break;
+
+                    CreatureInstanceData incoming =
+                        session.team[pendingActionIndex];
+
+                    // Make sure the replacement has a prefab.
+                    if (incoming == null ||
+                        incoming.species == null ||
+                        incoming.species.creaturePrefab == null)
+                    {
+                        Debug.LogWarning(
+                            "The selected creature has no valid prefab!"
+                        );
+                        break;
+                    }
+
+                    // Save the outgoing creature's HP, XP and moves.
                     session.SaveActiveCreature(playerCreature);
 
-                    // Change the active team member.
+                    // Remove the old physical creature.
+                    Destroy(playerCreature.gameObject);
+
+                    // Select the new creature.
                     session.activeCreatureIndex = pendingActionIndex;
 
-                    // Load the incoming creature's stats.
-                    session.LoadActiveCreature(playerCreature);
+                    // Spawn the new model and restore its stats.
+                    playerCreature = spawnManager.SpawnPlayerCreature(
+                        playerTemplate,
+                        startingPlayerLevel
+                    );
+
+                    if (playerCreature == null)
+                    {
+                        Debug.LogError("Creature switch failed!");
+                        yield break;
+                    }
 
                     Debug.Log(
                         $"Go, {playerCreature.baseData.speciesName}!"
@@ -350,6 +346,7 @@ public class BattleManager : MonoBehaviour
                     yield return new WaitForSeconds(actionDelay);
                     break;
                 }
+
 
             case PlayerActionChoice.Run:
                 {
@@ -636,4 +633,102 @@ public class BattleManager : MonoBehaviour
         GameSession.Instance.ReturnToOverworld();
     }
 
+
+    private bool CanSwitchTo(int index)
+    {
+        GameSession session = GameSession.Instance;
+
+        if (session == null || session.team == null)
+            return false;
+
+        if (index < 0 || index >= session.team.Count)
+            return false;
+
+        // Cannot switch to the creature already in battle.
+        if (index == session.activeCreatureIndex)
+            return false;
+
+        CreatureInstanceData creature = session.team[index];
+
+        return creature != null &&
+               creature.species != null &&
+               creature.species.creaturePrefab != null &&
+               creature.currentHP > 0;
+    }
+
+    private bool HasAvailableReplacement()
+    {
+        GameSession session = GameSession.Instance;
+
+        if (session == null)
+            return false;
+
+        for (int i = 0; i < session.team.Count; i++)
+        {
+            if (CanSwitchTo(i))
+                return true;
+        }
+
+        return false;
+    }
+
+
+    private IEnumerator SwitchToTeamMember(int teamIndex)
+    {
+        GameSession session = GameSession.Instance;
+
+        if (!CanSwitchTo(teamIndex))
+        {
+            Debug.LogWarning("Invalid creature switch!");
+            yield break;
+        }
+
+        ActiveCreature outgoingCreature = playerCreature;
+        int previousIndex = session.activeCreatureIndex;
+
+        // Save the outgoing creature, including its HP.
+        session.SaveActiveCreature(outgoingCreature);
+
+        // Select the incoming creature.
+        session.activeCreatureIndex = teamIndex;
+
+        // Spawn the correct prefab with saved stats.
+        ActiveCreature incomingCreature =
+            spawnManager.SpawnPlayerCreature(
+                playerTemplate,
+                startingPlayerLevel
+            );
+
+        if (incomingCreature == null ||
+            !incomingCreature.IsInitialized ||
+            incomingCreature.IsFainted)
+        {
+            // Restore the previous selection if spawning fails.
+            session.activeCreatureIndex = previousIndex;
+
+            if (incomingCreature != null)
+                Destroy(incomingCreature.gameObject);
+
+            Debug.LogError("Failed to spawn replacement creature!");
+            yield break;
+        }
+
+        // Switch the active battle reference.
+        playerCreature = incomingCreature;
+
+        // Remove the outgoing physical model.
+        if (outgoingCreature != null)
+            Destroy(outgoingCreature.gameObject);
+
+        Debug.Log(
+            $"Go, {playerCreature.baseData.speciesName}!"
+        );
+
+        yield return new WaitForSeconds(actionDelay);
+    }
+
+
+
 }
+
+

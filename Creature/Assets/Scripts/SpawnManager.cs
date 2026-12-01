@@ -1,4 +1,5 @@
 
+
 using UnityEngine;
 using System.Collections.Generic;
 
@@ -8,86 +9,155 @@ public class SpawnManager : MonoBehaviour
     public List<BaseCreatureData> encounterPool =
         new List<BaseCreatureData>();
 
-    [Header("Spawn Point")]
+    [Header("Spawn Points")]
+    public Transform playerSpawnLocation;
     public Transform enemySpawnLocation;
 
-    public ActiveCreature GenerateRandomEncounter(int minLevel, int maxLevel)
+    // SHARED SPAWN FUNCTION
+    private ActiveCreature CreateCreature(BaseCreatureData species, Transform spawnPoint,string namePrefix)
     {
-        if (enemySpawnLocation == null)
+        if (species == null || spawnPoint == null)
         {
-            Debug.LogError("Enemy spawn location is missing!");
+            Debug.LogError("Missing species or spawn point!");
             return null;
         }
 
-        List<BaseCreatureData> validPool =
-            encounterPool.FindAll(creature => creature != null);
-
-        if (validPool.Count == 0)
+        if (species.creaturePrefab == null)
         {
-            Debug.LogWarning("Encounter Pool is empty!");
+            Debug.LogError(
+                $"No prefab assigned for {species.speciesName}!"
+            );
             return null;
         }
 
-        BaseCreatureData chosenTemplate =
-            validPool[Random.Range(0, validPool.Count)];
+        // Spawn point determines the arena orientation.
+        // Species rotation corrects the prefab's own orientation.
+        Quaternion finalRotation =
+            spawnPoint.rotation *
+            Quaternion.Euler(species.spawnRotation);
 
-        int minimum = Mathf.Clamp(minLevel, 1, 100);
-        int maximum = Mathf.Clamp(maxLevel, minimum, 100);
-
-        int randomLevel = Random.Range(
-            minimum,
-            maximum + 1
+        GameObject creatureObject = Instantiate(
+            species.creaturePrefab,
+            spawnPoint.position,
+            finalRotation
         );
 
-        GameObject enemyObject;
+        creatureObject.name =
+            $"{namePrefix}_{species.speciesName}";
 
-        Vector3 position = enemySpawnLocation.position;
-
-        Quaternion rotation =
-            enemySpawnLocation.rotation *
-            Quaternion.Euler(chosenTemplate.spawnRotation);
-
-        if (chosenTemplate.creaturePrefab != null)
-        {
-            enemyObject = Instantiate(
-                chosenTemplate.creaturePrefab,
-                position,
-                rotation
-            );
-        }
-        else
-        {
-            enemyObject = new GameObject();
-            enemyObject.transform.SetPositionAndRotation(
-                position,
-                rotation
-            );
-
-            Debug.LogWarning(
-                chosenTemplate.speciesName +
-                " has no creature prefab!"
-            );
-        }
-
-        enemyObject.name =
-            $"Wild_{chosenTemplate.speciesName}";
-
-        // Avoid adding a duplicate ActiveCreature component.
         ActiveCreature creature =
-            enemyObject.GetComponent<ActiveCreature>();
+            creatureObject.GetComponent<ActiveCreature>();
 
         if (creature == null)
         {
-            creature = enemyObject.AddComponent<ActiveCreature>();
+            creature =
+                creatureObject.AddComponent<ActiveCreature>();
         }
 
-        creature.Initialize(chosenTemplate, randomLevel);
+        return creature;
+    }
 
-        Debug.Log(
-            $"Wild Level {randomLevel} " +
-            $"{chosenTemplate.speciesName} appeared!"
+    // SPAWN PLAYER CREATURE
+    public ActiveCreature SpawnPlayerCreature(BaseCreatureData fallbackSpecies, int fallbackLevel)
+    {
+        GameSession session = GameSession.Instance;
+
+        // Normal gameplay: retrieve the owned creature.
+        if (session != null)
+        {
+            CreatureInstanceData savedCreature =
+                session.GetActiveCreature();
+
+            if (savedCreature == null ||
+                savedCreature.species == null)
+            {
+                Debug.LogError("No active creature saved in GameSession!");
+                return null;
+            }
+
+            ActiveCreature creature = CreateCreature( savedCreature.species, playerSpawnLocation, "Player" );
+
+            if (creature == null)
+                return null;
+
+            // Restore level, health, XP and known moves.
+            if (!session.LoadActiveCreature(creature))
+            {
+                Destroy(creature.gameObject);
+                return null;
+            }
+
+            Debug.Log($"Spawned player's {creature.baseData.speciesName} " + $"at Level {creature.currentLevel}!");
+
+            return creature;
+        }
+
+        // Fallback when directly testing a battle scene.
+        ActiveCreature testCreature = CreateCreature(
+            fallbackSpecies,
+            playerSpawnLocation,
+            "Player"
         );
 
-        return creature;
+        if (testCreature != null)
+        {
+            testCreature.Initialize(
+                fallbackSpecies,
+                fallbackLevel
+            );
+        }
+
+        return testCreature;
+    }
+
+    // SPAWN RANDOM ENEMY
+    public ActiveCreature GenerateRandomEncounter(
+        int minLevel,
+        int maxLevel)
+    {
+        List<BaseCreatureData> validPool =
+            encounterPool.FindAll(
+                species => species != null &&
+                species.creaturePrefab != null
+            );
+
+        if (validPool.Count == 0)
+        {
+            Debug.LogError(
+                "No valid enemy prefabs in encounter pool!"
+            );
+            return null;
+        }
+
+        BaseCreatureData chosenSpecies =
+            validPool[Random.Range(0, validPool.Count)];
+
+        int minimum = Mathf.Clamp(
+            minLevel, 1, CombatBalance.MaxLevel
+        );
+
+        int maximum = Mathf.Clamp(
+            maxLevel, minimum, CombatBalance.MaxLevel
+        );
+
+        int level = Random.Range(minimum, maximum + 1);
+
+        ActiveCreature enemy = CreateCreature(
+            chosenSpecies,
+            enemySpawnLocation,
+            "Wild"
+        );
+
+        if (enemy != null)
+        {
+            enemy.Initialize(chosenSpecies, level);
+
+            Debug.Log(
+                $"Wild Level {level} " +
+                $"{chosenSpecies.speciesName} appeared!"
+            );
+        }
+
+        return enemy;
     }
 }

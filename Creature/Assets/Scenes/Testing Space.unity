@@ -297,6 +297,19 @@ MonoBehaviour:
     currentHP: 100
     knownMoves:
     - {fileID: 11400000, guid: 3fbea638f8c17bc4a9592027f6fdf804, type: 2}
+  - species: {fileID: 11400000, guid: 90fed259d7a83804bbccda22093a9dcb, type: 2}
+    level: 5
+    experience: 0
+    currentHP: 100
+    knownMoves:
+    - {fileID: 11400000, guid: beee145de9547f24bb85d904a05e3a79, type: 2}
+  - species: {fileID: 11400000, guid: 72e0ee4a0e745e245a8bd74443a20b85, type: 2}
+    level: 5
+    experience: 0
+    currentHP: 100
+    knownMoves:
+    - {fileID: 11400000, guid: e425a85247873fa4d8e06760b30659d4, type: 2}
+    - {fileID: 11400000, guid: 3ca1a8ce517e333458e1048004a8b8b5, type: 2}
   activeCreatureIndex: 0
   encounterCooldown: 3
   potionCount: 3

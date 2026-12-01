@@ -35,7 +35,7 @@ public class GameSession : MonoBehaviour
     public int potionCount = 3;
     public int superPotionCount = 1;
 
-    public bool CanStartEncounter => !transitioning && !returningToOverworld && Time.time >= nextEncounterTime;
+    public bool CanStartEncounter => !transitioning && !returningToOverworld && Time.time >= nextEncounterTime && HasHealthyCreature();
 
     private void Awake()
     {
@@ -106,9 +106,18 @@ public class GameSession : MonoBehaviour
             string.IsNullOrEmpty(battleScene))
             return;
 
+
+
         if (GetActiveCreature() == null)
         {
             Debug.LogWarning("Cannot start encounter with no active creature.");
+            return;
+        }
+
+        // Select a healthy creature before changing scenes.
+        if (!SelectHealthyActiveCreature())
+        {
+            Debug.Log("Cannot battle: all creatures have fainted.");
             return;
         }
 
@@ -189,6 +198,64 @@ public class GameSession : MonoBehaviour
         returningToOverworld = false;
         transitioning = false;
     }
+
+
+    public int FindFirstHealthyCreature(int excludedIndex = -1)
+    {
+        for (int i = 0; i < team.Count; i++)
+        {
+            if (i == excludedIndex)
+                continue;
+
+            CreatureInstanceData creature = team[i];
+
+            if (creature != null &&
+                creature.species != null &&
+                creature.currentHP > 0)
+            {
+                return i;
+            }
+        }
+
+        return -1;
+    }
+
+    public bool HasHealthyCreature()
+    {
+        return FindFirstHealthyCreature() >= 0;
+    }
+
+    public bool SelectHealthyActiveCreature()
+    {
+        CreatureInstanceData active = GetActiveCreature();
+
+        // Keep the current creature if it is healthy.
+        if (active != null &&
+            active.species != null &&
+            active.currentHP > 0)
+        {
+            return true;
+        }
+
+        // Otherwise find the first healthy teammate.
+        int replacementIndex = FindFirstHealthyCreature();
+
+        if (replacementIndex == -1)
+        {
+            Debug.Log("Every creature has fainted!");
+            return false;
+        }
+
+        activeCreatureIndex = replacementIndex;
+
+        Debug.Log(
+            $"Automatically selected " +
+            $"{team[replacementIndex].species.speciesName}!"
+        );
+
+        return true;
+    }
+
 }
 
 
