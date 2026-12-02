@@ -198,12 +198,29 @@ public class BattleManager : MonoBehaviour
     }
 
 
+
     private IEnumerator BattleLoop()
     {
         escapedBattle = false;
 
-        while (BothCreaturesAlive() && !escapedBattle)
+        while (!escapedBattle &&
+               enemyCreature != null &&
+               !enemyCreature.IsFainted)
         {
+            if (playerCreature == null)
+                break;
+
+            // Handle any player fainting before this round.
+            if (playerCreature.IsFainted)
+            {
+                yield return HandlePlayerFaint();
+
+                if (playerCreature == null ||
+                    playerCreature.IsFainted)
+                    break;
+            }
+
+            // Determine normal turn order for this round.
             bool playerFirst =
                 playerCreature.speed > enemyCreature.speed ||
                 (playerCreature.speed == enemyCreature.speed &&
@@ -211,28 +228,51 @@ public class BattleManager : MonoBehaviour
 
             if (playerFirst)
             {
+                // PLAYER ACTS FIRST
                 yield return PlayerAction();
 
-                if (!BothCreaturesAlive() || escapedBattle)
+                if (escapedBattle || enemyCreature.IsFainted)
                     break;
 
+                // Enemy gets its normal action.
                 yield return EnemyAction();
+
+                // If the enemy knocks out our creature,
+                // switch without granting another enemy action.
+                if (playerCreature.IsFainted)
+                {
+                    yield return HandlePlayerFaint();
+
+                    if (playerCreature.IsFainted)
+                        break;
+                }
             }
             else
             {
+                // ENEMY ACTS FIRST
                 yield return EnemyAction();
 
-                if (!BothCreaturesAlive() || escapedBattle)
-                    break;
+                if (playerCreature.IsFainted)
+                {
+                    yield return HandlePlayerFaint();
 
+                    if (playerCreature.IsFainted)
+                        break;
+                }
+
+                // The player still gets their action after
+                // a forced switch.
                 yield return PlayerAction();
+
+                if (escapedBattle || enemyCreature.IsFainted)
+                    break;
             }
         }
 
-        // Escaping should not count as a win or loss.
         if (!escapedBattle)
             EndBattle();
     }
+
 
 
 
@@ -299,51 +339,7 @@ public class BattleManager : MonoBehaviour
 
             case PlayerActionChoice.Switch:
                 {
-                    GameSession session = GameSession.Instance;
-
-                    if (session == null)
-                        break;
-
-                    CreatureInstanceData incoming =
-                        session.team[pendingActionIndex];
-
-                    // Make sure the replacement has a prefab.
-                    if (incoming == null ||
-                        incoming.species == null ||
-                        incoming.species.creaturePrefab == null)
-                    {
-                        Debug.LogWarning(
-                            "The selected creature has no valid prefab!"
-                        );
-                        break;
-                    }
-
-                    // Save the outgoing creature's HP, XP and moves.
-                    session.SaveActiveCreature(playerCreature);
-
-                    // Remove the old physical creature.
-                    Destroy(playerCreature.gameObject);
-
-                    // Select the new creature.
-                    session.activeCreatureIndex = pendingActionIndex;
-
-                    // Spawn the new model and restore its stats.
-                    playerCreature = spawnManager.SpawnPlayerCreature(
-                        playerTemplate,
-                        startingPlayerLevel
-                    );
-
-                    if (playerCreature == null)
-                    {
-                        Debug.LogError("Creature switch failed!");
-                        yield break;
-                    }
-
-                    Debug.Log(
-                        $"Go, {playerCreature.baseData.speciesName}!"
-                    );
-
-                    yield return new WaitForSeconds(actionDelay);
+                    yield return SwitchToTeamMember(pendingActionIndex);
                     break;
                 }
 
@@ -532,34 +528,45 @@ public class BattleManager : MonoBehaviour
         currentState = BattleState.BUSY;
     }
 
+
     public void SelectSwitch(int teamIndex)
     {
-        if (currentState != BattleState.PLAYERTURN)
+        bool isForcedSwitch =
+            currentState == BattleState.FORCEDSWITCH;
+
+        bool isNormalSwitch =
+            currentState == BattleState.PLAYERTURN;
+
+        if (!isForcedSwitch && !isNormalSwitch)
             return;
 
-        GameSession session = GameSession.Instance;
-
-        if (session == null)
+        if (!CanSwitchTo(teamIndex))
+        {
+            Debug.LogWarning(
+                "Cannot switch to this creature!"
+            );
             return;
+        }
 
-        if (teamIndex < 0 || teamIndex >= session.team.Count)
+        if (isForcedSwitch)
+        {
+            // The fainting coroutine is already waiting for
+            // a replacement. Do not queue a normal turn action.
+            forcedSwitchIndex = teamIndex;
+
+            currentState = BattleState.BUSY;
+
+            Debug.Log("Forced switch selected.");
             return;
+        }
 
-        if (teamIndex == session.activeCreatureIndex)
-            return;
-
-        CreatureInstanceData creature = session.team[teamIndex];
-
-        if (creature == null ||
-            creature.species == null ||
-            creature.currentHP <= 0)
-            return;
-
+        // Voluntary switching still consumes an action.
         pendingActionIndex = teamIndex;
         pendingAction = PlayerActionChoice.Switch;
 
         currentState = BattleState.BUSY;
     }
+
 
 
     private void Update()
@@ -609,12 +616,7 @@ public class BattleManager : MonoBehaviour
         {
             currentState = BattleState.LOST;
 
-            Debug.Log("Player lost the battle!");
-
-            // Temporary prototype behavior:
-            // Heal after defeat to avoid returning with
-            // an unusable creature.
-            playerCreature.HealToFull();
+            Debug.Log("Player lost the battle!  All creatures have fainted.");
         }
 
         // Save updated progress to the persistent team.
@@ -726,6 +728,53 @@ public class BattleManager : MonoBehaviour
 
         yield return new WaitForSeconds(actionDelay);
     }
+
+
+    private IEnumerator HandlePlayerFaint()
+    {
+        if (playerCreature == null || !playerCreature.IsFainted)
+            yield break;
+
+        Debug.Log(
+            $"{playerCreature.baseData.speciesName} has fainted!"
+        );
+
+        GameSession session = GameSession.Instance;
+
+        // Save the fainted creature's HP as zero.
+        if (session != null)
+            session.SaveActiveCreature(playerCreature);
+
+        // No available replacements means the battle is lost.
+        if (!HasAvailableReplacement())
+        {
+            Debug.Log("No healthy teammates remain!");
+            yield break;
+        }
+
+        // Keep requesting a replacement until one successfully spawns.
+        while (playerCreature != null && playerCreature.IsFainted)
+        {
+            forcedSwitchIndex = -1;
+            currentState = BattleState.FORCEDSWITCH;
+
+            Debug.Log(
+                "Choose a healthy creature to continue the battle!"
+            );
+
+            // Pause here until the player selects a replacement.
+            yield return new WaitUntil(
+                () => forcedSwitchIndex >= 0
+            );
+
+            currentState = BattleState.BUSY;
+
+            yield return SwitchToTeamMember(forcedSwitchIndex);
+
+            // If spawning failed, the loop will reopen Team.
+        }
+    }
+
 
 
 

@@ -109,27 +109,54 @@ public class BattleMenuUI : MonoBehaviour
         ShowMainMenu();
     }
 
+
+
     private void Update()
     {
-        if (battleManager == null)
+        if (battleManager == null || menuRoot == null)
             return;
 
-        bool playerTurn =
-            battleManager.currentState == BattleState.PLAYERTURN;
+        BattleState state = battleManager.currentState;
 
-        // Hide controls while an attack or enemy turn executes.
-        if (menuRoot.activeSelf != playerTurn)
-            menuRoot.SetActive(playerTurn);
+        bool normalTurn =
+            state == BattleState.PLAYERTURN;
 
-        // Reset to main menu when a new player turn begins.
-        if (playerTurn &&
-            previousState != BattleState.PLAYERTURN)
+        bool forcedSwitch =
+            state == BattleState.FORCEDSWITCH;
+
+        // Show the menu during normal player turns
+        // or while choosing a forced replacement.
+        bool showMenu = normalTurn || forcedSwitch;
+
+        if (menuRoot.activeSelf != showMenu)
+            menuRoot.SetActive(showMenu);
+
+        // FIRST FRAME OF A FORCED SWITCH
+        if (forcedSwitch &&
+            previousState != BattleState.FORCEDSWITCH)
         {
+            // Automatically open Team.
+            OpenTeamMenu();
+
+            // The player cannot cancel a mandatory replacement.
+            teamBackButton.interactable = false;
+
+            Debug.Log("Choose your next creature!");
+        }
+
+        // FIRST FRAME OF A NORMAL PLAYER TURN
+        else if (normalTurn &&
+                 previousState != BattleState.PLAYERTURN)
+        {
+            // Restore normal menu functionality.
+            teamBackButton.interactable = true;
+
             ShowMainMenu();
         }
 
-        previousState = battleManager.currentState;
+        previousState = state;
     }
+
 
     private void ShowPanel(GameObject panel)
     {
@@ -438,7 +465,10 @@ public class BattleMenuUI : MonoBehaviour
             $"XP: {creature.experience}";
 
         // Cannot switch to the active or fainted creature.
-        switchButton.interactable = !active && hp > 0;
+        switchButton.interactable =
+        !active &&
+        hp > 0 &&
+        creature.species.creaturePrefab != null;
     }
 
     private void ConfirmSwitch()
