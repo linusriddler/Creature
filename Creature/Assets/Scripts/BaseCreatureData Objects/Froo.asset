@@ -13,7 +13,7 @@ MonoBehaviour:
   m_Name: Froo
   m_EditorClassIdentifier: Assembly-CSharp::BaseCreatureData
   speciesName: Froo
-  creaturePrefab: {fileID: 734766978363593670, guid: a777dddf751bb154dbf40cc2a6423afc, type: 3}
+  creaturePrefab: {fileID: 3587067559911491795, guid: a777dddf751bb154dbf40cc2a6423afc, type: 3}
   spawnPosition: {x: 0, y: 0, z: 0}
   spawnRotation: {x: 0, y: -45, z: 0}
   baseHealth: 12
