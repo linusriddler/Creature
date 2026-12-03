@@ -13,9 +13,9 @@ MonoBehaviour:
   m_Name: Condi
   m_EditorClassIdentifier: Assembly-CSharp::BaseCreatureData
   speciesName: Condi
-  creaturePrefab: {fileID: 4958821126702913160, guid: 3bf9af160e2ba8640a1dc5a7c5f24875, type: 3}
-  spawnPosition: {x: 1.989959, y: 0.295, z: 2.060579}
-  spawnRotation: {x: -0.571, y: 133.787, z: -0.787}
+  creaturePrefab: {fileID: 9098542626067789488, guid: 2c4098a2b13d22746aaf03db624e4536, type: 3}
+  spawnPosition: {x: 0, y: 0, z: 0}
+  spawnRotation: {x: 0, y: 135, z: 0}
   baseHealth: 20
   baseAttack: 5
   baseDefense: 15
